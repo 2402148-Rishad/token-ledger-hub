@@ -1,0 +1,15 @@
+# Build outputs & installers (published via GitHub Releases)
+build/
+dist/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Local logs & OS artifacts
+*.log
+.DS_Store
+Thumbs.db

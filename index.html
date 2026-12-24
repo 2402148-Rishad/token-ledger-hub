@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en" data-view="all">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Unified live token and API cost ledger combining Antigravity, ChatGPT Codex, and Claude Code with sorting, search, date filters, daily breakdowns, and CSV/JSON export.">
+<title>Unified Token Ledger Hub</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to ledger</a>
+
+<div class="sheet">
+  <header class="masthead">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <rect x="2" y="2.5" width="12" height="2" fill="var(--prov-ag)"/>
+          <rect x="2" y="7" width="12" height="2" fill="var(--prov-cx)"/>
+          <rect x="2" y="11.5" width="12" height="2" fill="var(--prov-cl)"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1 class="brand-title" id="brandTitle">Token Ledger Hub</h1>
+        <span class="brand-sub" id="editionMeta">Loading 3 providers</span>
+      </div>
+    </div>
+
+    <nav class="edition-nav" aria-label="Switch ledger edition">
+      <button type="button" class="edition-btn" data-view-btn="all" aria-pressed="true">Combined</button>
+      <button type="button" class="edition-btn" data-view-btn="antigravity" aria-pressed="false"><span class="ed-dot ed-dot--ag" aria-hidden="true"></span>Antigravity</button>
+      <button type="button" class="edition-btn" data-view-btn="codex" aria-pressed="false"><span class="ed-dot ed-dot--cx" aria-hidden="true"></span>Codex</button>
+      <button type="button" class="edition-btn" data-view-btn="claude" aria-pressed="false"><span class="ed-dot ed-dot--cl" aria-hidden="true"></span>Claude Code</button>
+    </nav>
+
+    <div class="mast-actions">
+      <div class="export-wrap">
+        <button id="exportBtn" class="btn" type="button" aria-expanded="false" aria-controls="exportMenu">Export</button>
+        <div id="exportMenu" class="export-menu" hidden>
+          <button type="button" class="menu-item" id="btnExportCsv">Download CSV (filtered)</button>
+          <button type="button" class="menu-item" id="btnExportJson">Download JSON summary</button>
+          <button type="button" class="menu-item" id="btnCopyMd">Copy Markdown report</button>
+        </div>
+      </div>
+      <button id="helpBtn" class="btn btn--icon" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+      <div id="statusPill" class="live-status" role="status" aria-live="polite" title="Live SSE stream across all 3 providers">
+        <span class="live-sq" aria-hidden="true"></span>
+        <span id="statusText">Connecting</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Unified Page-Level Filter Bar -->
+  <div class="filter-bar" role="search" aria-label="Global ledger filters">
+    <div class="search-box">
+      <input id="searchInput" class="search-input" type="search" placeholder="Search sessions, IDs, models (press /)" aria-label="Search sessions, IDs, or models">
+    </div>
+    <div class="range-seg" role="group" aria-label="Date range">
+      <button type="button" class="range-btn" data-range="all" aria-pressed="true">All</button>
+      <button type="button" class="range-btn" data-range="30d" aria-pressed="false">30d</button>
+      <button type="button" class="range-btn" data-range="7d" aria-pressed="false">7d</button>
+      <button type="button" class="range-btn" data-range="24h" aria-pressed="false">24h</button>
+      <button type="button" class="range-btn" data-range="1h" aria-pressed="false">1h</button>
+    </div>
+    <select id="modelFilter" class="ctrl-select" aria-label="Filter by model">
+      <option value="">All models</option>
+    </select>
+    <select id="convFilter" class="ctrl-select ctrl-select--conv" aria-label="Filter by session">
+      <option value="">All sessions</option>
+    </select>
+    <button id="clearFiltersBtn" class="btn" type="button" hidden>Reset filters</button>
+  </div>
+
+  <div class="desk">
+    <main id="main" class="desk-main">
+      <!-- Lead Totals + Provider Cards / Quota Strip -->
+      <section class="lead-band" id="cardCost" aria-label="API cost and token totals">
+        <div class="lead-figure-group">
+          <div class="lead-stat">
+            <div class="lead-label" id="leadCostLabel">Combined API spend</div>
+            <div class="lead-value"><span id="valCost">$0.00</span><span class="lead-unit">USD</span></div>
+            <div class="lead-sub" id="subCost">Dec 2026 published rates</div>
+          </div>
+          <div class="lead-stat">
+            <div class="lead-label">Total tokens processed</div>
+            <div class="lead-value lead-value--tokens"><span id="valTotal">0</span><span class="lead-unit">tok</span></div>
+            <div class="lead-sub" id="subTotal">0 exact calls</div>
+          </div>
+        </div>
+
+        <div id="budgetWrap" class="budget-bar-wrap" hidden>
+          <div class="budget-head">
+            <span id="budgetLabel">Monthly budget</span>
+            <span id="budgetPct">0%</span>
+          </div>
+          <div class="budget-track"><div id="budgetFill" class="budget-fill"></div></div>
+        </div>
+
+        <div class="pulse-strip" id="pulseStrip">
+          <div class="pulse-item"><span class="pulse-k">Live pace</span><span class="pulse-v pulse-v--hot" id="valRate">0 tok/min</span><span id="subRate">idle</span></div>
+          <div class="pulse-item"><span class="pulse-k">Cache hit</span><span class="pulse-v" id="valCacheHit">0%</span><span id="subCacheHit">of input</span></div>
+          <div class="pulse-item"><span class="pulse-k">Avg / call</span><span class="pulse-v" id="valAvg">$0.00</span><span id="subAvg">0 tok</span></div>
+          <div class="pulse-item" id="pulseExtraItem"><span class="pulse-k" id="pulseExtraKey">Effective</span><span class="pulse-v" id="valExtra">$0.00</span><span id="subExtra">per 1M tok</span></div>
+          <div class="pulse-item" id="pulseLinesItem" hidden><span class="pulse-k">Lines</span><span class="pulse-v pulse-v--add" id="valAdded">+0</span><span class="pulse-v pulse-v--rem" id="valRemoved">-0</span></div>
+        </div>
+
+        <!-- Provider quick-jump cards (Combined view) -->
+        <div id="providerStrip" class="provider-strip" aria-label="Spend by provider"></div>
+
+        <!-- Codex quota meters (shown in Codex & Combined views when available) -->
+        <div id="quotaStrip" class="quota-strip" hidden aria-label="Latest recorded Codex plan quotas">
+          <div>
+            <div class="quota-head"><span class="quota-name" id="q1Label">5-hour quota</span><span class="quota-pct" id="q1Pct">0%</span></div>
+            <div class="quota-track"><div class="quota-fill" id="q1Fill"></div></div>
+            <div class="quota-meta" id="q1Meta"></div>
+          </div>
+          <div>
+            <div class="quota-head"><span class="quota-name" id="q2Label">Weekly quota</span><span class="quota-pct" id="q2Pct">0%</span></div>
+            <div class="quota-track"><div class="quota-fill" id="q2Fill"></div></div>
+            <div class="quota-meta" id="q2Meta"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Alluvial Token-to-Dollar Flow -->
+      <section class="flow-section" aria-label="Token volume versus dollar spend flow">
+        <div class="section-bar">
+          <h2 class="section-title">Where tokens go vs. where money goes</h2>
+          <span class="section-note" id="flowMeta">Hover a band to isolate its share</span>
+        </div>
+        <p class="flow-insight" id="flowInsight">Loading exact token and spend shares.</p>
+        <div class="flow-stage" id="flowStage">
+          <svg id="flowSvg" class="flow-svg" viewBox="0 0 820 242" role="img" aria-label="Alluvial flow diagram from token volume to API spend"></svg>
+          <div class="flow-legend-row" id="flowLegend"></div>
+        </div>
+      </section>
+
+      <!-- Multi-Window Dual-Mode Seismograph -->
+      <section class="seismo-section" aria-label="Activity burn seismograph">
+        <div class="section-bar">
+          <div>
+            <h2 class="section-title" id="chartTitle">Burn seismograph</h2>
+            <span class="section-note" id="chartMeta">Last 60 minutes</span>
+          </div>
+          <div class="chart-controls">
+            <div class="seg" role="group" aria-label="Chart window">
+              <button type="button" class="seg-btn" data-win="60m" aria-pressed="true">60m</button>
+              <button type="button" class="seg-btn" data-win="24h" aria-pressed="false">24h</button>
+              <button type="button" class="seg-btn" data-win="30d" aria-pressed="false">30d</button>
+            </div>
+            <div class="seg" role="group" aria-label="Chart metric">
+              <button type="button" class="seg-btn" id="modeTokens" aria-pressed="true">Tokens</button>
+              <button type="button" class="seg-btn" id="modeCost" aria-pressed="false">Cost (USD)</button>
+            </div>
+          </div>
+        </div>
+        <div class="seismo-wrap" id="chartWrap">
+          <canvas id="usageChart" role="img" aria-label="Interactive stem seismograph chart"></canvas>
+          <div class="chart-tooltip" id="chartTooltip"></div>
+        </div>
+      </section>
+
+      <!-- Tabbed Sortable Ledger -->
+      <section class="ledger-section" aria-label="Sortable ledger views">
+        <div class="ledger-tabs">
+          <div class="tablist" role="tablist" aria-label="Ledger tabs">
+            <button type="button" class="tab-btn" role="tab" id="tabConvs" data-tab="convs" aria-selected="true" aria-controls="panelConvs">Sessions<span class="tab-count" id="countConvs">0</span></button>
+            <button type="button" class="tab-btn" role="tab" id="tabModels" data-tab="models" aria-selected="false" aria-controls="panelModels" tabindex="-1">Models<span class="tab-count" id="countModels">0</span></button>
+            <button type="button" class="tab-btn" role="tab" id="tabDaily" data-tab="daily" aria-selected="false" aria-controls="panelDaily" tabindex="-1">Daily<span class="tab-count" id="countDaily">0</span></button>
+            <button type="button" class="tab-btn" role="tab" id="tabStats" data-tab="stats" aria-selected="false" aria-controls="panelStats" tabindex="-1">Highlights</button>
+            <button type="button" class="tab-btn" role="tab" id="tabRates" data-tab="rates" aria-selected="false" aria-controls="panelRates" tabindex="-1">Rate card<span class="tab-count" id="countRates">0</span></button>
+          </div>
+          <div class="ledger-tools" id="ledgerTools">
+            <select id="sortSelect" class="sort-select" aria-label="Sort sessions">
+              <option value="lastTs:desc">Sort: Most recent</option>
+              <option value="cost:desc">Sort: Highest cost</option>
+              <option value="total:desc">Sort: Most tokens</option>
+              <option value="steps:desc">Sort: Most calls</option>
+              <option value="cachePct:desc">Sort: Highest cache %</option>
+              <option value="cachePct:asc">Sort: Lowest cache %</option>
+              <option value="avgCost:desc">Sort: Highest $/call</option>
+              <option value="label:asc">Sort: Name (A to Z)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="panelConvs" role="tabpanel" aria-labelledby="tabConvs">
+          <div class="table-scroll">
+            <table>
+              <thead id="convHead"></thead>
+              <tbody id="convBody"></tbody>
+            </table>
+          </div>
+          <div class="table-foot">
+            <span id="convFootInfo">0 sessions</span>
+            <button type="button" class="btn btn--sm" id="toggleAllConvsBtn" hidden>Show all</button>
+          </div>
+        </div>
+
+        <div id="panelModels" role="tabpanel" aria-labelledby="tabModels" hidden>
+          <div class="table-scroll">
+            <table>
+              <thead id="modelHead"></thead>
+              <tbody id="modelBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="panelDaily" role="tabpanel" aria-labelledby="tabDaily" hidden>
+          <div class="table-scroll">
+            <table>
+              <thead id="dailyHead"></thead>
+              <tbody id="dailyBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="panelStats" role="tabpanel" aria-labelledby="tabStats" hidden>
+          <div id="recordsGrid" class="records-grid"></div>
+          <div class="table-scroll" style="margin-top: 20px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Provider</th>
+                  <th class="num">Sessions</th>
+                  <th class="num">Calls</th>
+                  <th class="num">Tokens</th>
+                  <th class="num">Cache %</th>
+                  <th class="num">Avg $/call</th>
+                  <th class="num">$/1M tok</th>
+                  <th class="num">API cost</th>
+                </tr>
+              </thead>
+              <tbody id="providerTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="panelRates" role="tabpanel" aria-labelledby="tabRates" hidden>
+          <div class="rates-bar">
+            <p class="rates-note">Published December 2026 standard API rates (USD per 1M tokens). Codex calls over 272k input apply 2x input/cache and 1.5x output automatically. Edits save locally.</p>
+            <div class="rates-controls">
+              <label class="budget-field">Budget $/mo <input id="budgetInput" class="rate-input" type="number" min="0" step="10" placeholder="none"></label>
+              <span class="section-note" id="ratesStatus">Standard defaults</span>
+              <button id="resetRatesBtn" class="btn btn--sm" type="button">Reset defaults</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Provider / model</th>
+                  <th class="num">Input</th>
+                  <th class="num">CW 5m</th>
+                  <th class="num">CW 1h</th>
+                  <th class="num">C. read</th>
+                  <th class="num">Output</th>
+                  <th class="num">Recorded cost</th>
+                </tr>
+              </thead>
+              <tbody id="ratesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Live Thermal Receipt Tape -->
+    <aside class="receipt-rail" aria-label="Live thermal receipt tape">
+      <div class="receipt-paper">
+        <div class="receipt-header">
+          <div class="receipt-brand">Live Receipt Tape</div>
+          <div class="receipt-sub" id="receiptScope">All providers, all sessions</div>
+        </div>
+        <div class="receipt-summary-top">
+          <span id="receiptCount">Latest 0 calls</span>
+          <select id="receiptSort" class="receipt-sort" aria-label="Sort receipt tape">
+            <option value="recent">Newest</option>
+            <option value="cost">Priciest</option>
+            <option value="tokens">Largest</option>
+          </select>
+        </div>
+        <div class="receipt-tape" id="feedBody"></div>
+        <div class="receipt-footer">
+          <div class="receipt-grand"><span>TOTAL (API)</span><span id="receiptTotal">$0.00</span></div>
+          <div class="receipt-meta"><span id="receiptSteps">0 calls</span><span id="receiptTokens">0 tok</span></div>
+          <svg class="receipt-barcode" id="receiptBarcode" viewBox="0 0 310 18" aria-hidden="true"></svg>
+        </div>
+      </div>
+      <svg class="receipt-tear" viewBox="0 0 356 12" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0,0 L356,0 L356,2 L346,11 L336,2 L326,11 L316,2 L306,11 L296,2 L286,11 L276,2 L266,11 L256,2 L246,11 L236,2 L226,11 L216,2 L206,11 L196,2 L186,11 L176,2 L166,11 L156,2 L146,11 L136,2 L126,11 L116,2 L106,11 L96,2 L86,11 L76,2 L66,11 L56,2 L46,11 L36,2 L26,11 L16,2 L6,11 L0,5 Z" fill="var(--bg-receipt)" stroke="var(--rule)" stroke-width="1"/>
+        <line x1="0" y1="0" x2="356" y2="0" stroke="var(--bg-receipt)" stroke-width="2"/>
+      </svg>
+      <p class="receipt-hint">Click any slip to isolate its session.</p>
+    </aside>
+  </div>
+
+  <footer class="colophon">
+    <span id="sourcesSummary">Sources loading</span>
+    <span id="lastSync">Pending</span>
+  </footer>
+</div>
+
+<!-- Keyboard Shortcuts Modal -->
+<div id="helpModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="helpTitle" class="section-title">Keyboard shortcuts</h2>
+      <button type="button" class="btn btn--sm" id="closeHelpBtn">Close</button>
+    </div>
+    <div class="kbd-list">
+      <span class="kbd">1</span><span>Combined view (all 3 providers)</span>
+      <span class="kbd">2</span><span>Antigravity view</span>
+      <span class="kbd">3</span><span>Codex view</span>
+      <span class="kbd">4</span><span>Claude Code view</span>
+      <span class="kbd">/</span><span>Focus session / model search</span>
+      <span class="kbd">R</span><span>Reset all active filters</span>
+      <span class="kbd">E</span><span>Download filtered CSV export</span>
+      <span class="kbd">?</span><span>Toggle this help panel</span>
+      <span class="kbd">Esc</span><span>Close menu or modal</span>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>
