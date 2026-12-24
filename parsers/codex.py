@@ -3,33 +3,19 @@
 
 from __future__ import annotations
 
-import argparse
 from datetime import datetime
 import json
 import os
 from pathlib import Path
 import queue
 import re
-import signal
-import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import urlparse
 
-DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 8766
-POLL_INTERVAL_SECONDS = 1.5
-HEARTBEAT_SECONDS = 15.0
 MAX_LABEL_LEN = 60
 
 WHITESPACE_RE = re.compile(r"\s+")
-SCRIPT_DIR = Path(__file__).resolve().parent
-INDEX_HTML_PATH = SCRIPT_DIR / "index.html"
-STATIC_ASSETS = {
-    "/styles.css": ("styles.css", "text/css; charset=utf-8"),
-}
 
 # Fast byte-level pre-filters before calling json.loads on large rollout files (100MB+).
 MARKERS = (b"token_count", b"turn_context", b"session_meta", b"user_message")
@@ -416,13 +402,6 @@ class CodexStore:
 
         return len(new_events_all)
 
-    def watch_loop(self) -> None:
-        while not self._stop_event.wait(POLL_INTERVAL_SECONDS):
-            try:
-                self.scan_once(broadcast=True)
-            except Exception as exc:
-                print(f"[watcher] error: {exc}", file=sys.stderr, flush=True)
-
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             labels_copy = dict(self._labels)
@@ -522,160 +501,3 @@ class CodexStore:
             "rate_limits": rl_copy,
             "skipped_imported_total_only": skipped_imported,
         }
-
-
-def make_handler(store: CodexStore):
-    class DashboardHandler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-
-        def log_message(self, format: str, *args: Any) -> None:
-            return
-
-        def _send_bytes(
-            self, status: int, content_type: str, body: bytes, extra_headers: dict[str, str] | None = None
-        ) -> None:
-            try:
-                self.send_response(status)
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                if extra_headers:
-                    for k, v in extra_headers.items():
-                        self.send_header(k, v)
-                self.end_headers()
-                self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-                pass
-
-        def do_GET(self) -> None:
-            path = urlparse(self.path).path
-
-            if path in ("/", "/index.html"):
-                try:
-                    html = INDEX_HTML_PATH.read_bytes()
-                except OSError as exc:
-                    self._send_bytes(500, "text/plain; charset=utf-8", f"Missing index.html: {exc}".encode("utf-8"))
-                    return
-                self._send_bytes(200, "text/html; charset=utf-8", html)
-                return
-
-            if path in STATIC_ASSETS:
-                filename, content_type = STATIC_ASSETS[path]
-                asset_path = SCRIPT_DIR / filename
-                try:
-                    body = asset_path.read_bytes()
-                except OSError as exc:
-                    self._send_bytes(404, "text/plain; charset=utf-8", f"Missing {filename}: {exc}".encode("utf-8"))
-                    return
-                self._send_bytes(200, content_type, body)
-                return
-
-            if path == "/api/snapshot":
-                payload = json.dumps(store.snapshot(), separators=(",", ":")).encode("utf-8")
-                self._send_bytes(200, "application/json; charset=utf-8", payload)
-                return
-
-            if path == "/api/stream":
-                self._handle_sse()
-                return
-
-            if path == "/favicon.ico":
-                self._send_bytes(204, "image/x-icon", b"")
-                return
-
-            self._send_bytes(404, "text/plain; charset=utf-8", b"Not found")
-
-        def _handle_sse(self) -> None:
-            try:
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-                self.send_header("Cache-Control", "no-cache")
-                self.send_header("Connection", "keep-alive")
-                self.send_header("X-Accel-Buffering", "no")
-                self.end_headers()
-                self.wfile.write(b": connected\n\n")
-                self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-                return
-
-            q = store.subscribe()
-            try:
-                while not store.is_stopped():
-                    try:
-                        ev = q.get(timeout=HEARTBEAT_SECONDS)
-                    except queue.Empty:
-                        self.wfile.write(b": ping\n\n")
-                        self.wfile.flush()
-                        continue
-                    if ev is None:
-                        break
-                    line = "data: " + json.dumps(ev, separators=(",", ":")) + "\n\n"
-                    self.wfile.write(line.encode("utf-8"))
-                    self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-                pass
-            finally:
-                store.unsubscribe(q)
-
-    return DashboardHandler
-
-
-def parse_args() -> argparse.Namespace:
-    default_codex = Path.home() / ".codex"
-    parser = argparse.ArgumentParser(description="Serve a live local dashboard of exact Codex token usage.")
-    parser.add_argument("--host", default=DEFAULT_HOST, help=f"Bind address (default: {DEFAULT_HOST})")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"Port (default: {DEFAULT_PORT})")
-    parser.add_argument("--codex", type=Path, default=default_codex, help=f"Codex home directory (default: {default_codex})")
-    return parser.parse_args()
-
-
-def main() -> int:
-    args = parse_args()
-    codex_dir = args.codex.expanduser().resolve()
-    if not INDEX_HTML_PATH.is_file():
-        print(f"ERROR: index.html not found at {INDEX_HTML_PATH}", file=sys.stderr, flush=True)
-        return 1
-
-    store = CodexStore(codex_dir)
-    t0 = time.perf_counter()
-    initial_count = store.scan_once(broadcast=False)
-    elapsed = time.perf_counter() - t0
-    snap = store.snapshot()
-    conv_count = len(snap["conversations"])
-
-    try:
-        server = ThreadingHTTPServer((args.host, args.port), make_handler(store))
-    except OSError as exc:
-        print(f"ERROR: Could not bind {args.host}:{args.port} - {exc}", file=sys.stderr, flush=True)
-        return 1
-    server.daemon_threads = True
-
-    def _request_stop(_signum: int, _frame: Any) -> None:
-        store.stop()
-        threading.Thread(target=server.shutdown, daemon=True).start()
-
-    try:
-        signal.signal(signal.SIGTERM, _request_stop)
-    except (ValueError, AttributeError):
-        pass
-
-    watcher = threading.Thread(target=store.watch_loop, name="codex-watcher", daemon=True)
-    watcher.start()
-
-    url = f"http://{args.host}:{args.port}/"
-    print(f"Codex Ledger running at {url}", flush=True)
-    print(f"Watching: {codex_dir}", flush=True)
-    print(f"Loaded {initial_count} calls across {conv_count} sessions in {elapsed:.2f}s.", flush=True)
-
-    try:
-        server.serve_forever(poll_interval=0.5)
-    except KeyboardInterrupt:
-        print("\nShutting down...", flush=True)
-    finally:
-        store.stop()
-        server.server_close()
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

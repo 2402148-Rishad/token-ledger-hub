@@ -12,7 +12,7 @@ import sys
 import threading
 import winreg
 
-from PySide6.QtCore import QObject, QSettings, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QSettings, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWebEngineCore import (
@@ -134,13 +134,6 @@ def set_autostart_enabled(enabled: bool) -> None:
 class AppPage(QWebEnginePage):
     """Keep local hub URLs inside the app window and route external links to the default browser."""
 
-    def __init__(self, profile: QWebEngineProfile, parent: QObject | None = None) -> None:
-        super().__init__(profile, parent)
-        self._local_origin = ""
-
-    def set_local_origin(self, origin: str) -> None:
-        self._local_origin = origin
-
     def acceptNavigationRequest(self, url: QUrl, nav_type: QWebEnginePage.NavigationType, is_main_frame: bool) -> bool:
         scheme = url.scheme().lower()
         if scheme in ("data", "about"):
@@ -159,9 +152,8 @@ class ServerBridge(QObject):
 
 
 class TokenLedgerWindow(QMainWindow):
-    def __init__(self, start_minimized: bool = False, initial_view: str | None = None) -> None:
+    def __init__(self, initial_view: str | None = None) -> None:
         super().__init__()
-        self._start_minimized = start_minimized
         self._initial_view = initial_view
         self._quitting = False
         self._shown_tray_tip = False
@@ -317,7 +309,6 @@ class TokenLedgerWindow(QMainWindow):
         url = f"http://127.0.0.1:{port}/"
         if self._initial_view in ("antigravity", "codex", "claude"):
             url += f"?view={self._initial_view}"
-        self._page.set_local_origin(f"http://127.0.0.1:{port}")
         self._view.load(QUrl(url))
         if self._tray:
             self._tray.setToolTip(f"{APP_NAME} — {ag + cx + cl:,} calls (AG {ag:,}, CX {cx:,}, CL {cl:,})")
@@ -427,7 +418,7 @@ def main() -> int:
     QLocalServer.removeServer(INSTANCE_NAME)
     ipc.listen(INSTANCE_NAME)
 
-    win = TokenLedgerWindow(start_minimized=start_minimized, initial_view=view_arg)
+    win = TokenLedgerWindow(initial_view=view_arg)
 
     def _handle_ipc() -> None:
         conn = ipc.nextPendingConnection()

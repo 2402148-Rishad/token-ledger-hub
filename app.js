@@ -107,9 +107,9 @@
     "valRate", "subRate", "valCacheHit", "subCacheHit", "valAvg", "subAvg",
     "pulseExtraKey", "valExtra", "subExtra", "pulseLinesItem", "valAdded", "valRemoved",
     "providerStrip", "quotaStrip", "q1Label", "q1Pct", "q1Fill", "q1Meta", "q2Label", "q2Pct", "q2Fill", "q2Meta",
-    "flowMeta", "flowInsight", "flowStage", "flowSvg", "flowLegend",
+    "flowInsight", "flowStage", "flowSvg", "flowLegend",
     "chartTitle", "chartMeta", "modeTokens", "modeCost", "chartWrap", "usageChart", "chartTooltip",
-    "ledgerTools", "sortSelect",
+    "sortSelect",
     "countConvs", "countModels", "countDaily", "countRates",
     "convHead", "convBody", "convFootInfo", "toggleAllConvsBtn",
     "modelHead", "modelBody", "dailyHead", "dailyBody",
@@ -187,13 +187,6 @@
     if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
     if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
     return new Date(ts * 1000).toLocaleDateString([], { month: "short", day: "numeric" });
-  }
-  function fmtDuration(ms) {
-    const s = Math.max(0, Math.round((ms || 0) / 1000));
-    if (s < 60) return `${s}s`;
-    const m = Math.floor(s / 60);
-    if (m < 60) return `${m}m`;
-    return `${Math.floor(m / 60)}h ${m % 60}m`;
   }
   function fmtReset(ts) {
     if (!ts) return "unknown";
@@ -310,8 +303,6 @@
     if (!recentExists && (nextView === "codex" || nextView === "claude") && state.chartWin === "60m") {
       state.chartWin = "30d";
       syncWinButtons();
-    } else if (recentExists && (nextView === "all" || nextView === "antigravity") && state.chartWin === "30d" && state.range === "all") {
-      // Keep user choice otherwise
     }
 
     if (pushUrl) {
